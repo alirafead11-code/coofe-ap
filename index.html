@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>كوفي مزاج - نظام POS الطاولات اللمسي المطوّر</title>
+    <style>
+        :root {
+            --primary-color: #1a252f;
+            --accent-color: #c5a880;
+            --bg-color: #f4f6f9;
+            --text-color: #333;
+            --danger-color: #e74c3c;
+            --success-color: #2ecc71;
+            --archive-color: #8e44ad;
+            --info-color: #3498db;
+            --warning-color: #f39c12;
+            --selected-table: #d35400;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            /* منع تحديد النصوص العشوائي أثناء اللمس المتكرر والسريع */
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+        }
+
+        /* --- شاشة تسجيل الدخول --- */
+        #login-screen {
+            background: white;
+            padding: 40px;
+            border-radius: 12px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+            width: 100%;
+            max-width: 420px;
+            text-align: center;
+        }
+
+        #login-screen h2 { color: var(--primary-color); margin-bottom: 5px; }
+        #login-screen p { color: var(--accent-color); margin-bottom: 25px; font-weight: bold; }
+
+        .input-group { margin-bottom: 20px; text-align: right; }
+        .input-group label { display: block; margin-bottom: 8px; font-size: 15px; color: #666; }
+        .input-group input {
+            width: 100%; padding: 14px; border: 1px solid #ddd; border-radius: 8px; font-size: 18px; outline: none;
+            user-select: text; -webkit-user-select: text; /* السماح بالكتابة */
+        }
+
+        .btn-login {
+            width: 100%; padding: 14px; background: var(--primary-color); color: white;
+            border: none; border-radius: 8px; font-size: 18px; cursor: pointer; font-weight: bold;
+        }
+
+        #login-error { color: var(--danger-color); margin-top: 15px; display: none; font-weight: bold; }
+
+        /* --- واجهة الكاشير الرئيسية --- */
+        #pos-interface {
+            display: none;
+            width: 100%;
+            height: 100vh;
+            grid-template-columns: 400px 1fr;
+        }
+
+        /* استجابة الشاشات الصغيرة والآيباد عمودي */
+        @media (max-width: 1024px) {
+            #pos-interface {
+                grid-template-columns: 1fr;
+                grid-template-rows: auto 1fr;
+            }
+            .cart-panel {
+                height: 350px !important;
+                border-left: none !important;
+                border-bottom: 2px solid #ddd;
+            }
+        }
+
+        .cart-panel {
+            background: white; border-left: 1px solid #e0e0e0; display: flex; flex-direction: column; padding: 15px;
+            height: 100%; overflow: hidden;
+        }
+
+        .user-info {
+            display: flex; justify-content: space-between; align-items: center;
+            padding-bottom: 10px; border-bottom: 2px solid var(--bg-color); margin-bottom: 10px;
+        }
+
+        .btn-logout { padding: 6px 12px; background: #eee; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; }
+
+        .cart-items { flex: 1; overflow-y: auto; margin-bottom: 10px; -webkit-overflow-scrolling: touch; }
+        .cart-item {
+            display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid #eee; font-size: 15px;
+        }
+
+        .cart-item .item-qty { margin: 0 10px; background: #eee; padding: 4px 12px; border-radius: 12px; font-weight: bold; font-size: 16px; }
+        .btn-delete-item { background: #fce4d6; border: none; color: var(--danger-color); cursor: pointer; font-weight: bold; font-size: 20px; width: 35px; height: 35px; border-radius: 5px; display: flex; align-items: center; justify-content: center; }
+
+        .cart-summary { background: var(--bg-color); padding: 12px; border-radius: 8px; margin-bottom: 10px; }
+        .summary-row { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 15px; }
+        .total-row { font-weight: bold; font-size: 19px; color: var(--primary-color); border-top: 1px solid #ddd; padding-top: 8px; margin-top: 8px; }
+
+        .cart-actions { display: flex; flex-direction: column; gap: 8px; }
+        .cart-actions button {
+            width: 100%; padding: 12px; border: none; border-radius: 8px; font-size: 15px; font-weight: bold; cursor: pointer;
+            display: flex; align-items: center; justify-content: center; gap: 5px;
+        }
+
+        .btn-print { background: var(--success-color); color: white; font-size: 16px !important; }
+        .btn-hold-only { background: var(--warning-color); color: white; }
+        .btn-save-only { background: var(--info-color); color: white; }
+        .btn-clear { background: #7f8c8d; color: white; padding: 6px !important; font-size: 13px !important; }
+
+        /* منطقة المنتجات والأدوات والطاولات */
+        .products-panel { display: flex; flex-direction: column; overflow: hidden; height: 100%; }
+        .pos-header {
+            background: var(--primary-color); color: white; padding: 15px 20px; display: flex; justify-content: space-between; align-items: center;
+        }
+        .pos-header h1 { font-size: 22px; color: var(--accent-color); }
+
+        /* قسم الطاولات الخمسين اللمسي المتطور */
+        .tables-section {
+            background: #fff; padding: 12px 20px; border-bottom: 1px solid #ddd;
+        }
+        .tables-section h4 { margin-bottom: 8px; color: var(--primary-color); font-size: 14px; }
+        .tables-grid {
+            display: flex; gap: 10px; overflow-x: auto; padding-bottom: 8px; -webkit-overflow-scrolling: touch;
+        }
+        
+        /* تعديل حجم المربع ليكون مريحاً جداً للمس في الآيباد */
+        .table-box {
+            min-width: 85px; height: 55px; background: #f8f9fa; border: 2px solid #ccc; border-radius: 8px;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            font-size: 13px; font-weight: bold; cursor: pointer; transition: all 0.15s;
+        }
+        .table-box.active {
+            background: var(--selected-table); color: white; border-color: #a04000; box-shadow: 0 0 8px rgba(0,0,0,0.2);
+        }
+        .table-box.has-items {
+            border-color: var(--danger-color); background: #fce4d6; color: #c0392b;
+        }
+        .table-box.active.has-items {
+            background: var(--selected-table); color: white;
+        }
+
+        /* شريط إضافة منتج جديد */
+        .add-product-bar {
+            background: #fff; padding: 10px 20px; border-bottom: 1px solid #ddd; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+        }
+        .add-product-bar input, .add-product-bar select {
+            padding: 8px 12px; border: 1px solid #ddd; border-radius: 6px; font-size: 14px; outline: none;
+            user-select: text; -webkit-user-select: text;
+        }
+        .btn-add-new { background: var(--primary-color); color: var(--accent-color); border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: bold; }
+
+        .categories-tabs { display: flex; background: #fff; padding: 10px 20px; border-bottom: 1px solid #ddd; gap: 10px; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+        
+        /* تكبير حجم أزرار الأقسام للمس */
+        .tab-btn { padding: 12px 20px; background: #eee; border: none; border-radius: 25px; cursor: pointer; font-weight: bold; white-space: nowrap; font-size: 14px; }
+        .tab-btn.active, .tab-btn:hover { background: var(--primary-color); color: var(--accent-color); }
+
+        /* تكبير كروت المواد لتناسب نقرة الإصبع بالآيباد */
+        .products-grid { flex: 2; padding: 15px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; overflow-y: auto; align-content: start; -webkit-overflow-scrolling: touch; }
+        .product-card { background: white; border-radius: 10px; padding: 15px 10px; text-align: center; box-shadow: 0 3px 6px rgba(0,0,0,0.05); cursor: pointer; border: 1px solid #eee; transition: transform 0.1s; }
+        .product-card:active { transform: scale(0.95); background: #f9f9f9; }
+        .product-card:hover { border-color: var(--accent-color); }
+        .product-name { font-weight: bold; font-size: 14px; margin-bottom: 8px; height: 38px; display: flex; align-items: center; justify-content: center; color: #2c3e50; }
+        .product-price { color: #b8935a; font-weight: bold; font-size: 14px; background: #fdfaf6; padding: 3px 8px; border-radius: 5px; display: inline-block; }
+
+        /* لوحة الأرشيف */
+        .archive-section { flex: 1.5; background: #fff; border-top: 3px solid var(--accent-color); padding: 15px; display: flex; flex-direction: column; overflow: hidden; }
+        .archive-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 10px; }
+        .archive-table-container { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+        .archive-table { width: 100%; border-collapse: collapse; text-align: right; font-size: 13px; }
+        .archive-table th, .archive-table td { padding: 10px; border-bottom: 1px solid #eee; }
+        .archive-table th { background: var(--primary-color); color: white; position: sticky; top: 0; }
+
+        .admin-only, .cashier-only { display: none; }
+
+        /* إعدادات الطباعة */
+        @media print {
+            body * { visibility: hidden; }
+            .cart-panel, .cart-panel * { visibility: visible; }
+            .cart-panel { position: absolute; left: 0; top: 0; width: 100%; border: none; }
+            .btn-logout, .cart-actions, .btn-delete-item, .archive-section, .add-product-bar, .tables-section, .user-info { display: none !important; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- شاشة تسجيل الدخول -->
+    <div id="login-screen">
+        <h2>كوفي مزاج</h2>
+        <p>نظام اللمس لإدارة الطاولات والأرشيف</p>
+        <div class="input-group">
+            <label>اسم المستخدم</label>
+            <input type="text" id="username" placeholder="أدخل اسم المستخدم">
+        </div>
+        <div class="input-group">
+            <label>كلمة المرور</label>
+            <input type="password" id="password" placeholder="••••••••">
+        </div>
+        <button class="btn-login" onclick="handleLogin()">تسجيل الدخول</button>
+        <div id="login-error">خطأ في اسم المستخدم أو كلمة المرور!</div>
+    </div>
+
+    <!-- واجهة النظام الرئيسية -->
+    <div id="pos-interface">
+        
+        <!-- الفاتورة الجانبية الذكية -->
+        <div class="cart-panel">
+            <div class="user-info">
+                <div>
+                    <span style="font-size: 12px; color: #777;">المستخدم:</span>
+                    <strong id="current-user-display"></strong>
+                </div>
+                <button class="btn-logout" onclick="handleLogout()">خروج</button>
+            </div>
+            
+            <h3 style="display:flex; justify-content:space-between; align-items:center; padding: 5px 0;">
+                <span>الطلبات الحالية</span>
+                <span id="active-table-title" style="background:var(--selected-table); color:white; padding:4px 12px; border-radius:6px; font-size:15px; font-weight:bold;">اختر طاولة أولاً</span>
+            </h3>
+            <hr style="margin: 8px 0; border-color: #eee;">
+            
+            <div class="cart-items" id="cart-items-container"></div>
+            
+            <div class="cart-summary">
+                <div class="summary-row">
+                    <span>عدد المواد المنزلة:</span>
+                    <span id="total-items-count" style="font-weight:bold;">0</span>
+                </div>
+                <div class="summary-row total-row">
+                    <span>المجموع الإجمالي:</span>
+                    <span id="total-price-display">0 د.ع</span>
+                </div>
+            </div>
+            
+            <div class="cart-actions">
+                <!-- الزر الأول الأساسي: طباعة كاملة وتصفير الطاولة وترحيل -->
+                <button class="btn-print" onclick="checkoutAndProcess('print_clear')">🖨️ تأكيد وطباعة الفاتورة كاملة</button>
+                
+                <!-- الزر الجديد: حفظ وتثبيت القائمة للطاولة بدون تصفير وبدون طباعة -->
+                <button class="btn-hold-only" onclick="checkoutAndProcess('just_hold')">💾 حفظ وتثبيت القائمة للطاولة</button>
+                
+                <!-- الزر الثالث: حفظ نهائي في الأرشيف وتصفير الطاولة بدون طباعة -->
+                <button class="btn-save-only" onclick="checkoutAndProcess('archive_clear')">📂 خزن نهائي في الأرشيف (بدون طباعة)</button>
+                
+                <!-- إلغاء وتفريغ كلي للطاولة -->
+                <button class="btn-clear admin-only" onclick="clearCart()">❌ إلغاء ومسح طلب الطاولة الحالي</button>
+            </div>
+        </div>
+
+        <!-- منطقة الأصناف، إدارة 50 طاولة لمسية، والأرشيف الدائم -->
+        <div class="products-panel">
+            <div class="pos-header">
+                <h1>كوفي مزاج (POS اللمس)</h1>
+                <div id="pos-date"></div>
+            </div>
+
+            <!-- قسم الـ 50 طاولة المطور للمس -->
+            <div class="tables-section">
+                <h4>📌 خطوة (1): اضغط لتحديد رقم الطاولة لتنزيل المواد عليها:</h4>
+                <div class="tables-grid" id="tables-grid-container"></div>
+            </div>
+
+            <!-- شريط إضافة مادة جديدة للمنيو -->
+            <div class="add-product-bar admin-only">
+                <strong>➕ إضافة مادة للمنيو:</strong>
+                <input type="text" id="new-item-name" placeholder="اسم المادة">
+                <input type="number" id="new-item-price" placeholder="السعر (د.ع)">
+                <select id="new-item-category">
+                    <option value="hot">المشروبات الساخنة والقهوة</option>
+                    <option value="juice">العصائر الطبيعية والمكس</option>
+                    <option value="smoothie_milk">السموذي والميلك شيك</option>
+                    <option value="sweets">الحلويات والوافل والتشيز كيك</option>
+                    <option value="drinks_other">المشروبات الغازية والأخرى</option>
+                    <option value="shisha">الأراجيل</option>
+                </select>
+                <button class="btn-add-new" onclick="addNewProductToArray()">إضافة للمنيو</button>
+            </div>
+            
+            <div class="categories-tabs">
+                <button class="tab-btn active" onclick="filterCategory('all')">كل الأصناف</button>
+                <button class="tab-btn" onclick="filterCategory('hot')">مشروبات ساخنة وقهوة</button>
+                <button class="tab-btn" onclick="filterCategory('juice')">عصائر طبيعية ومكس</button>
+                <button class="tab-btn" onclick="filterCategory('smoothie_milk')">سموذي وميلك شيك</button>
+                <button class="tab-btn" onclick="filterCategory('sweets')">الحلويات والوافل</button>
+                <button class="tab-btn" onclick="filterCategory('drinks_other')">غازية وأصناف أخرى</button>
+                <button class="tab-btn" onclick="filterCategory('shisha')">الأراجيل</button>
+            </div>
+            
+            <div class="products-grid" id="products-grid-container"></div>
+            
+            <!-- لوحة الأرشيف الدائم المحمية تماماً من الحذف والتصفير -->
+            <div class="archive-section">
+                <div class="archive-header">
+                    <h3>📁 الأرشيف العام لمراقبة المبيعات اليومية (محمي ضد الحذف)</h3>
+                    <div>
+                        <span style="font-weight: bold; font-size: 17px; color: var(--archive-color); background: #f1ebf7; padding: 5px 12px; border-radius: 6px;">
+                            إجمالي المبيعات التراكمي: <span id="history-total-earning">0</span> د.ع
+                        </span>
+                    </div>
+                </div>
+                <div class="archive-table-container">
+                    <table class="archive-table">
+                        <thead>
+                            <tr>
+                                <th>رقم الفاتورة</th>
+                                <th>الموقع / الطاولة</th>
+                                <th>التاريخ والوقت</th>
+                                <th>المحتويات المنزلة</th>
+                                <th>بواسطة</th>
+                                <th>نوع العملية</th>
+                                <th>الحساب الإجمالي</th>
+                            </tr>
+                        </thead>
+                        <tbody id="archive-table-body"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // مصفوفة تفريغ الأصناف والمنيو الكامل للمقهى
+        let productsData = JSON.parse(localStorage.getItem('coffee_mazaj_products')) || [
+            { id: 1, name: "قهوة تركية", price: 1000, category: "hot" },
+            { id: 2, name: "قهوة جكليتية", price: 1500, category: "hot" },
+            { id: 3, name: "كابتشينو", price: 1500, category: "hot" },
+            { id: 4, name: "كابتشينو مكسرات", price: 1500, category: "hot" },
+            { id: 5, name: "نسكافيه بلاك", price: 1500, category: "hot" },
+            { id: 6, name: "نسكافيه بحليب", price: 1500, category: "hot" },
+            { id: 7, name: "قهوة مزاج", price: 2000, category: "hot" },
+            { id: 8, name: "هوت جكليت", price: 1500, category: "hot" },
+            { id: 9, name: "كافيه لاتيه", price: 1000, category: "hot" },
+            { id: 10, name: "كافيه لاتيه نكهات", price: 2000, category: "hot" },
+            { id: 11, name: "سحلب", price: 1000, category: "hot" },
+            { id: 12, name: "حليب", price: 1000, category: "hot" },
+            { id: 13, name: "حليب بالعسل", price: 1500, category: "hot" },
+            { id: 14, name: "شاي عراقي", price: 500, category: "hot" },
+            { id: 15, name: "شاي كرك (حليب)", price: 1000, category: "hot" },
+            { id: 16, name: "شاي نعناع", price: 500, category: "hot" },
+            { id: 17, name: "اسبريسو سنغل", price: 1500, category: "hot" },
+            { id: 18, name: "اسبريسو دبل", price: 2000, category: "hot" },
+            { id: 19, name: "عصير برتقال طبيعي", price: 2000, category: "juice" },
+            { id: 20, name: "عصير ليمون طبيعي", price: 2000, category: "juice" },
+            { id: 21, name: "عصير رمان طبيعي", price: 2000, category: "juice" },
+            { id: 22, name: "عصير كيوي طبيعي", price: 2000, category: "juice" },
+            { id: 23, name: "عصير بطيخ طبيعي", price: 2000, category: "juice" },
+            { id: 24, name: "عصير فراولة طبيعي", price: 2000, category: "juice" },
+            { id: 25, name: "عصير برتقال وليمون مكس", price: 2500, category: "juice" },
+            { id: 26, name: "عصير موز وحليب مكس", price: 2500, category: "juice" },
+            { id: 27, name: "عصير موز وفراولة مكس", price: 2500, category: "juice" },
+            { id: 28, name: "عصير موز وبرتقال مكس", price: 2500, category: "juice" },
+            { id: 29, name: "عصير ليمون ونعناع مكس", price: 2500, category: "juice" },
+            { id: 30, name: "عصير مزاج مكس", price: 3000, category: "juice" },
+            { id: 31, name: "سموذي فراولة", price: 2000, category: "smoothie_milk" },
+            { id: 32, name: "سموذي منغا", price: 2000, category: "smoothie_milk" },
+            { id: 33, name: "سموذي خوخ", price: 2000, category: "smoothie_milk" },
+            { id: 34, name: "سموذي باشن فروت", price: 2000, category: "smoothie_milk" },
+            { id: 35, name: "سموذي مزاج", price: 3000, category: "smoothie_milk" },
+            { id: 36, name: "موهيتو فراولة", price: 2500, category: "smoothie_milk" },
+            { id: 37, name: "موهيتو رمان", price: 2500, category: "smoothie_milk" },
+            { id: 38, name: "موهيتو بلوبيري", price: 2500, category: "smoothie_milk" },
+            { id: 39, name: "موهيتو بلو كراسو", price: 2500, category: "smoothie_milk" },
+            { id: 40, name: "شيك شوكلا", price: 3000, category: "smoothie_milk" },
+            { id: 41, name: "شيك أوريو", price: 3000, category: "smoothie_milk" },
+            { id: 42, name: "شيك لوتس", price: 3000, category: "smoothie_milk" },
+            { id: 43, name: "شيك فراولة", price: 3000, category: "smoothie_milk" },
+            { id: 44, name: "شيك مزاج", price: 3500, category: "smoothie_milk" },
+            { id: 45, name: "كريب نوتيلا", price: 3000, category: "sweets" },
+            { id: 46, name: "كريب فواكه", price: 4000, category: "sweets" },
+            { id: 47, name: "كريب أوريو", price: 4000, category: "sweets" },
+            { id: 48, name: "كريب لوتس", price: 4000, category: "sweets" },
+            { id: 49, name: "كريب مزاج", price: 5000, category: "sweets" },
+            { id: 50, name: "وافل نوتيلا", price: 3000, category: "sweets" },
+            { id: 51, name: "وافل فواكه", price: 4000, category: "sweets" },
+            { id: 52, name: "وافل أوريو", price: 4000, category: "sweets" },
+            { id: 53, name: "وافل مزاج", price: 5000, category: "sweets" },
+            { id: 54, name: "تشيز كيك فراولة", price: 1500, category: "sweets" },
+            { id: 55, name: "تشيز كيك أوريو", price: 1500, category: "sweets" },
+            { id: 56, name: "تشيز كيك لوتس", price: 1500, category: "sweets" },
+            { id: 57, name: "كولا / فانتا / سفن أب", price: 500, category: "drinks_other" },
+            { id: 58, name: "تايغر غازي", price: 1000, category: "drinks_other" },
+            { id: 59, name: "تايغر مكسيكي", price: 1500, category: "drinks_other" },
+            { id: 60, name: "سلطة فواكه وتوتيلا", price: 3000, category: "drinks_other" },
+            { id: 61, name: "سلطة فواكه بالآيس كريم", price: 3500, category: "drinks_other" },
+            { id: 62, name: "طبق فواكه", price: 4000, category: "drinks_other" },
+            { id: 63, name: "ماعون مكسرات", price: 4000, category: "drinks_other" },
+            { id: 64, name: "مياه معدنية", price: 250, category: "drinks_other" },
+            { id: 65, name: "نرجيلة خشب علك ونعناع", price: 2000, category: "shisha" },
+            { id: 66, name: "نرجيلة خشب ليمون ونعناع", price: 2000, category: "shisha" },
+            { id: 67, name: "نرجيلة خشب نعناع", price: 2000, category: "shisha" },
+            { id: 68, name: "نرجيلة خشب تفاحتين", price: 2000, category: "shisha" },
+            { id: 69, name: "نرجيلة خشب إنكليزي", price: 2000, category: "shisha" },
+            { id: 70, name: "أرجيلة بابلي تفاحتين", price: 4000, category: "shisha" },
+            { id: 71, name: "أرجيلة بابلي علك ونعناع", price: 4000, category: "shisha" },
+            { id: 72, name: "أرجيلة بابلي إنكليزي", price: 4000, category: "shisha" },
+            { id: 73, name: "أرجيلة بابلي نعناع", price: 4000, category: "shisha" },
+            { id: 74, name: "أرجيلة مزاج (أرجيلة مزاج)", price: 4000, category: "shisha" },
+            { id: 75, name: "أرجيلة ألماني علك ونعناع", price: 3000, category: "shisha" },
+            { id: 76, name: "أرجيلة ألماني فواكه استوائية", price: 3000, category: "shisha" },
+            { id: 77, name: "أرجيلة ألماني ليمون ونعناع", price: 3000, category: "shisha" },
+            { id: 78, name: "أرجيلة ألماني شوكولاته", price: 3000, category: "shisha" },
+            { id: 79, name: "أرجيلة ألماني أنبيا", price: 3000, category: "shisha" },
+            { id: 80, name: "أرجيلة ألماني نعناع", price: 3000, category: "shisha" },
+            { id: 81, name: "أرجيلة ألماني هافانا", price: 3000, category: "shisha" },
+            { id: 82, name: "أرجيلة ألماني لوف", price: 3000, category: "shisha" },
+            { id: 83, name: "أرجيلة ألماني علك", price: 3000, category: "shisha" },
+            { id: 84, name: "أرجيلة ألماني تفاحتين", price: 3000, category: "shisha" },
+            { id: 85, name: "أرجيلة ألماني حمضيات", price: 3000, category: "shisha" },
+            { id: 86, name: "أرجيلة ألماني ليمون", price: 3000, category: "shisha" },
+            { id: 87, name: "أرجيلة ألماني باونتي", price: 3000, category: "shisha" },
+            { id: 88, name: "أرجيلة ألماني معجنات", price: 3000, category: "shisha" },
+            { id: 89, name: "أرجيلة الكليزي الماني", price: 3000, category: "shisha" }
+        ];
+
+        // مصفوفة حفظ السلات المستقلة للـ 50 طاولة
+        let tablesData = JSON.parse(localStorage.getItem('coffee_mazaj_tables')) || {};
+        let selectedTableId = null; 
+
+        let currentUser = null;
+        let invoiceHistory = JSON.parse(localStorage.getItem('coffee_mazaj_history')) || [];
+        let currentTab = 'all';
+
+        document.getElementById('pos-date').innerText = new Date().toLocaleDateString('ar-EG', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+
+        function handleLogin() {
+            const userInp = document.getElementById('username').value.trim();
+            const passInp = document.getElementById('password').value.trim();
+            const errorDiv = document.getElementById('login-error');
+
+            if (userInp === 'Ali' && passInp === '2006') {
+                currentUser = { name: 'المشرف علي', role: 'admin' };
+                initPOS();
+            } else if (userInp === 'a' && passInp === '1') {
+                currentUser = { name: 'الكاشير A', role: 'cashier' };
+                initPOS();
+            } else {
+                errorDiv.style.display = 'block';
+            }
+        }
+
+        function handleLogout() {
+            currentUser = null;
+            selectedTableId = null;
+            updateCartUI();
+            document.getElementById('login-screen').style.display = 'block';
+            document.getElementById('pos-interface').style.display = 'none';
+        }
+
+        function initPOS() {
+            document.getElementById('login-screen').style.display = 'none';
+            document.getElementById('pos-interface').style.display = 'grid';
+            document.getElementById('current-user-display').innerText = currentUser.name;
+            document.getElementById('login-error').style.display = 'none';
+
+            document.querySelectorAll('.admin-only').forEach(el => {
+                el.style.display = (currentUser.role === 'admin') ? 'block' : 'none';
+            });
+            document.querySelectorAll('.cashier-only').forEach(el => {
+                el.style.display = (currentUser.role === 'cashier') ? 'block' : 'none';
+            });
+
+            renderTablesGrid();
+            renderProducts(currentTab);
+            renderArchiveUI();
+            switchTable(1); // يبدأ بتحديد الطاولة رقم 1 افتراضياً
+        }
+
+        // إنشاء وعرض الـ 50 طاولة بلمس مريح وحجم مناسب للآيباد
+        function renderTablesGrid() {
+            const container = document.getElementById('tables-grid-container');
+            container.innerHTML = '';
+            for (let i = 1; i <= 50; i++) {
+                const box = document.createElement('div');
+                box.className = 'table-box';
+                if (selectedTableId === i) box.classList.add('active');
+                
+                // فحص حالة الطاولة إذا كانت منشغلة بطلبات
+                if (tablesData[i] && tablesData[i].length > 0) {
+                    box.classList.add('has-items');
+                    box.innerHTML = `<span>طاولة ${i}</span><span style="font-size:11px;">⏳ منشغلة</span>`;
+                } else {
+                    box.innerHTML = `<span>طاولة ${i}</span><span style="font-size:11px;color:#aaa;">فارغة</span>`;
+                }
+
+                box.onclick = () => switchTable(i);
+                container.appendChild(box);
+            }
+        }
+
+        function switchTable(tableId) {
+            selectedTableId = tableId;
+            document.getElementById('active-table-title').innerText = `طاولة رقم [ ${tableId} ]`;
+            renderTablesGrid();
+            updateCartUI();
+        }
+
+        function addNewProductToArray() {
+            const name = document.getElementById('new-item-name').value.trim();
+            const price = parseInt(document.getElementById('new-item-price').value);
+            const category = document.getElementById('new-item-category').value;
+
+            if(!name || !price) {
+                alert("الرجاء إدخال اسم المادة وسعرها بشكل صحيح!");
+                return;
+            }
+
+            const newProduct = { id: Date.now(), name: name, price: price, category: category };
+            productsData.push(newProduct);
+            localStorage.setItem('coffee_mazaj_products', JSON.stringify(productsData));
+            
+            document.getElementById('new-item-name').value = '';
+            document.getElementById('new-item-price').value = '';
+            
+            renderProducts(currentTab);
+            alert(`تمت إضافة (${name}) بنجاح إلى المنيو!`);
+        }
+
+        function renderProducts(category) {
+            currentTab = category;
+            const container = document.getElementById('products-grid-container');
+            container.innerHTML = '';
+            const filtered = category === 'all' ? productsData : productsData.filter(p => p.category === category);
+
+            filtered.forEach(p => {
+                const card = document.createElement('div');
+                card.className = 'product-card';
+                card.onclick = () => addToCart(p.id);
+                card.innerHTML = `
+                    <div class="product-name">${p.name}</div>
+                    <div class="product-price">${p.price.toLocaleString()} د.ع</div>
+                `;
+                container.appendChild(card);
+            });
+        }
+
+        function filterCategory(category) {
+            const tabs = document.querySelectorAll('.tab-btn');
+            tabs.forEach(tab => tab.classList.remove('active'));
+            event.target.classList.add('active');
+            renderProducts(category);
+        }
+
+        function addToCart(productId) {
+            if (!selectedTableId) {
+                alert("⚠️ الرجاء اختيار رقم الطاولة أولاً قبل تنزيل المواد!");
+                return;
+            }
+
+            if (!tablesData[selectedTableId]) {
+                tablesData[selectedTableId] = [];
+            }
+
+            const product = productsData.find(p => p.id === productId);
+            const existingItem = tablesData[selectedTableId].find(item => item.id === productId);
+            
+            if (existingItem) { 
+                existingItem.qty += 1; 
+            } else { 
+                tablesData[selectedTableId].push({ ...product, qty: 1 }); 
+            }
+
+            localStorage.setItem('coffee_mazaj_tables', JSON.stringify(tablesData));
+            renderTablesGrid();
+            updateCartUI();
+        }
+
+        function removeOneFromCart(productId) {
+            if (!selectedTableId || !tablesData[selectedTableId]) return;
+
+            const existingItem = tablesData[selectedTableId].find(item => item.id === productId);
+            if (existingItem) {
+                if (existingItem.qty > 1) { 
+                    existingItem.qty -= 1; 
+                } else { 
+                    tablesData[selectedTableId] = tablesData[selectedTableId].filter(item => item.id !== productId); 
+                }
+            }
+            localStorage.setItem('coffee_mazaj_tables', JSON.stringify(tablesData));
+            renderTablesGrid();
+            updateCartUI();
+        }
+
+        function clearCart() { 
+            if (!selectedTableId) return;
+            if(confirm(`هل أنت متأكد من مسح وإلغاء طلبات طاولة ${selectedTableId} بالكامل؟`)) {
+                tablesData[selectedTableId] = []; 
+                localStorage.setItem('coffee_mazaj_tables', JSON.stringify(tablesData));
+                renderTablesGrid();
+                updateCartUI(); 
+            }
+        }
+
+        function updateCartUI() {
+            const container = document.getElementById('cart-items-container');
+            container.innerHTML = '';
+            let totalItems = 0; let totalPrice = 0;
+
+            const currentCart = (selectedTableId && tablesData[selectedTableId]) ? tablesData[selectedTableId] : [];
+
+            currentCart.forEach(item => {
+                totalItems += item.qty; totalPrice += (item.price * item.qty);
+                const div = document.createElement('div');
+                div.className = 'cart-item';
+                div.innerHTML = `
+                    <div><strong>${item.name}</strong><br><small style="color:#7f8c8d;">${item.price.toLocaleString()} د.ع</small></div>
+                    <div style="display:flex; align-items:center;">
+                        <span class="item-qty">x${item.qty}</span>
+                        <button class="btn-delete-item" onclick="removeOneFromCart(${item.id})">×</button>
+                    </div>
+                `;
+                container.appendChild(div);
+            });
+            document.getElementById('total-items-count').innerText = totalItems;
+            document.getElementById('total-price-display').innerText = totalPrice.toLocaleString() + " د.ع";
+        }
+
+        // معالجة الأزرار المحدثة (مع خيار الحفظ فقط دون مسح الطاولة)
+        function checkoutAndProcess(actionType) {
+            const currentCart = (selectedTableId && tablesData[selectedTableId]) ? tablesData[selectedTableId] : [];
+            
+            if (currentCart.length === 0) { 
+                alert("الطاولة المحددة فارغة تماماً، لا توجد مواد لحفظها أو طباعتها!"); 
+                return; 
+            }
+
+            // إذا كان الخيار هو تثبيت القائمة للطاولة مؤقتاً فقط دون تصفير ودون أرشيف نهائي
+            if (actionType === 'just_hold') {
+                localStorage.setItem('coffee_mazaj_tables', JSON.stringify(tablesData));
+                renderTablesGrid();
+                alert(`💾 تم تثبيت وحفظ قائمة مواد طاولة ${selectedTableId} بنجاح داخل النظام المفتوح.`);
+                return;
+            }
+
+            // للخيارات الأخرى (طباعة أو ترحيل كاشير) التي تغلق الحساب وترحل للأرشيف التراكمي
+            const invoiceId = 'INV-' + Math.floor(100000 + Math.random() * 900000);
+            const dateTime = new Date().toLocaleString('ar-EG');
+            const itemsSummary = currentCart.map(i => `${i.name} (${i.qty})`).join('، ');
+            const totalBill = currentCart.reduce((sum, item) => sum + (item.price * item.qty), 0);
+
+            let typeLabel = "";
+            if (actionType === 'print_clear') typeLabel = "طباعة كاملة وتصفير";
+            if (actionType === 'archive_clear') typeLabel = "خزن كاشير وتصفير";
+
+            const newInvoice = {
+                id: invoiceId,
+                tableNo: selectedTableId,
+                date: dateTime,
+                items: itemsSummary,
+                cashier: currentUser.name,
+                type: typeLabel,
+                total: totalBill
+            };
+
+            // ترحيل البيانات للأرشيف التراكمي الدائم المحمي
+            invoiceHistory.push(newInvoice);
+            localStorage.setItem('coffee_mazaj_history', JSON.stringify(invoiceHistory));
+            renderArchiveUI();
+
+            // التنفيذ بناء على نوع الزر
+            if (actionType === 'print_clear') { 
+                window.print(); 
+            } else if (actionType === 'archive_clear') {
+                alert(`📦 تم إرسال فاتورة طاولة ${selectedTableId} إلى الأرشيف النهائي بنجاح وتصفير الطاولة.`);
+            }
+
+            // تفريغ وتصفير سلة الطاولة تماماً لاستقبال زبائن جدد
+            tablesData[selectedTableId] = [];
+            localStorage.setItem('coffee_mazaj_tables', JSON.stringify(tablesData));
+            
+            renderTablesGrid();
+            updateCartUI();
+        }
+
+        function renderArchiveUI() {
+            const tbody = document.getElementById('archive-table-body');
+            tbody.innerHTML = '';
+            let grandTotal = 0;
+
+            invoiceHistory.forEach(inv => {
+                grandTotal += inv.total;
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td><strong>${inv.id}</strong></td>
+                    <td><span style="background:#2c3e50; color:#fff; padding:3px 8px; border-radius:4px; font-weight:bold;">طاولة ${inv.tableNo}</span></td>
+                    <td>${inv.date}</td>
+                    <td>${inv.items}</td>
+                    <td>${inv.cashier}</td>
+                    <td><span style="color:${inv.type.includes('طباعة') ? 'var(--success-color)' : 'var(--info-color)'}; font-weight:bold;">${inv.type}</span></td>
+                    <td style="color:var(--success-color); font-weight:bold; font-size:14px;">${inv.total.toLocaleString()} د.ع</td>
+                `;
+                tbody.appendChild(row);
+            });
+            document.getElementById('history-total-earning').innerText = grandTotal.toLocaleString();
+        }
+    </script>
+</body>
+</html>
